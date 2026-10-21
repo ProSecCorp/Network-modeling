@@ -1,0 +1,29 @@
+Discord voice uplink source model
+
+Input: data/private/voice_uplink.csv
+Empirical packets: 1357
+Empirical duration: 30.965370 s
+Empirical uplink bitrate: 31.150 kbit/s
+
+A: n=1356, mean=22.8358 ms, median=19.9953 ms, SD=42.5405 ms, CV=1.8629
+On-Off threshold: 59.9859 ms (3 x empirical median)
+On intervals: 1343, mean=19.8542 ms, CV=0.1016
+Long gaps: 13, total=4.301205 s, max=1.019134 s
+On Gamma moment fit: shape=96.7970, scale=0.205112 ms
+Off gaps: empirical resampling (small sample; no parametric fit)
+
+Threshold sensitivity:
+2x median (39.991 ms): 1342 ON gaps, CV_ON=0.0936, 14 long gaps, sum=4.350142 s
+3x median (59.986 ms): 1343 ON gaps, CV_ON=0.1016, 13 long gaps, sum=4.301205 s
+4x median (79.981 ms): 1343 ON gaps, CV_ON=0.1016, 13 long gaps, sum=4.301205 s
+
+W: mean=88.8526 bytes, median=89.0000 bytes, SD=3.0414 bytes, min=50, max=116
+W model: empirical resampling
+B model: degenerate at 1 UDP datagram per event
+
+Synthetic packets: 1384
+Synthetic observation window: 30.965370 s
+Last synthetic packet time: 30.950093 s
+Synthetic uplink bitrate over observation window: 31.723 kbit/s
+Random seed: 20261019
+Caveat: synthetic sizes are independently resampled; correlations and codec internals are not inferred.

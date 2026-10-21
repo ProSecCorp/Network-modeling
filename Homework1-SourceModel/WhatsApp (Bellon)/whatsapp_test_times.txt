@@ -1,0 +1,8 @@
+16.34.10
+1.20 inizio messaggi
+2.10 min dopo finite messaggi
+pausa
+3 min invio primo file
+3.30 invio secondo file
+3.50 invio terzo file
+4.30 min fine

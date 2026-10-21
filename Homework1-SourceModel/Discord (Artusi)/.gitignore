@@ -1,0 +1,15 @@
+# Packet captures and flow exports contain network metadata; keep them local.
+/data/private/
+
+# Python cache files
+__pycache__/
+**/__pycache__/
+*.py[cod]
+
+# LaTeX build artifacts
+/Report/*.aux
+/Report/*.fdb_latexmk
+/Report/*.fls
+/Report/*.log
+/Report/*.synctex.gz
+/Report/texput.log

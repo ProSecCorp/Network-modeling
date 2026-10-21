@@ -1,0 +1,98 @@
+Certo. Ti spiego il report seguendo il suo filo: **che cosa hai misurato, come hai definito gli eventi, come hai costruito il modello, che cosa mostra il confronto e quali limiti ha**. Mi riferisco alla versione compilata che ho appena controllato. :codex-file-citation{path="C:/Users/lelet/Desktop/unipd/Magistrale/Secondo anno/Network modeling/Homeworks/Homework1-SourceModel/Discord/Report/Report.pdf" purpose="source"}
+
+## 1. Che cosa misura il report
+
+Hai osservato il traffico di Discord Desktop con Wireshark durante diverse attività: idle, messaggi, voce, videocamera e screen sharing. Per l’analisi principale hai scelto **un singolo flusso UDP in uplink**: i pacchetti inviati dal tuo PC verso il server.
+
+Questa scelta serve a non mescolare traffici diversi. Se unissi uplink e downlink, o più connessioni, otterresti una sequenza che non descrive più una singola sorgente omogenea.
+
+Il flusso vocale selezionato contiene **1.357 pacchetti** tra 179,031 e 209,996 secondi dall’inizio della cattura: circa **30,965 secondi**. La fase che avevi annotato come “parlo” era 160–210 s, quindi il flusso non copre tutta la fase. Il report lo dice e limita le conclusioni al segmento effettivamente osservato.
+
+## 2. Come leggere \(A_i\), \(B_i\) e \(W_{i,j}\)
+
+Il formalismo distingue gli istanti degli eventi e le quantità associate a ciascun evento:
+
+- \(\tau_i\) è l’istante di arrivo dell’evento \(i\);
+- \(A_i=\tau_i-\tau_{i-1}\) è il tempo tra un evento e il precedente;
+- \(B_i\) è il numero di pacchetti nel batch \(i\);
+- \(W_{i,j}\) è la dimensione del pacchetto \(j\) appartenente al batch \(i\).
+
+Nel report hai definito **un evento come un singolo datagramma**. Perciò \(B_i=1\) per ogni evento e \(W_{i,1}=L_i\), dove \(L_i\) è `frame.len` in Wireshark.
+
+È una scelta coerente: non attribuisci alla cattura “batch applicativi” che non puoi vedere nel traffico cifrato. La conseguenza è che \(B_i\) ha un modello degenere, sempre uguale a 1. Se il docente intende per batch gruppi non banali di pacchetti, questo è il punto del report da saper motivare: qui il modello è **a eventi di pacchetto**, non a eventi di batch.
+
+Anche \(W\) va interpretato correttamente: `frame.len` misura la lunghezza del frame catturato, inclusi gli header presenti nella cattura. Non è la sola dimensione del payload audio del codec.
+
+## 3. Perché gli inter-arrivi richiedono un modello On–Off
+
+Ci sono **1.356 inter-arrivi**. La loro media è 22,836 ms, ma la mediana è 19,995 ms e il coefficiente di variazione è 1,863.
+
+Questa differenza fra media e mediana è indicativa: la maggior parte degli intervalli è vicina a 20 ms, ma alcuni intervalli molto lunghi alzano la media. Il coefficiente di variazione \(CV=\sigma/\mu\) riassume la variabilità relativa. Un processo esponenziale semplice ha \(CV=1\); qui il valore complessivo è molto più alto e la distribuzione contiene due comportamenti diversi: invii regolari e pause.
+
+Per separarli, hai usato una soglia euristica pari a tre volte la mediana:
+
+\[
+3 \cdot 19{,}995\ \text{ms} \simeq 59{,}986\ \text{ms}.
+\]
+
+Gli intervalli fino a questa soglia sono classificati come **On**, quelli più lunghi come **Off**. Il risultato è:
+
+- 1.343 intervalli On, media 19,854 ms e \(CV=0{,}102\);
+- 13 intervalli Off, per circa 4,301 secondi complessivi.
+
+Gli intervalli On sono molto più regolari di quelli di un modello esponenziale. Perciò hai adattato loro una Gamma. Dai momenti campionari:
+
+\[
+k=\frac{\mu^2}{\sigma^2}, \qquad
+\theta=\frac{\sigma^2}{\mu}.
+\]
+
+Ottieni forma \(k=96{,}80\) e scala \(\theta=0{,}205\) ms. Una Gamma con forma alta è concentrata attorno alla media: infatti il suo CV è circa \(1/\sqrt{k}\), quindi circa 0,102, coerente con gli intervalli On osservati.
+
+Per i 13 intervalli Off hai scelto il ricampionamento empirico invece di adattare una seconda distribuzione parametrica. È prudente: 13 osservazioni sono poche per stimare in modo affidabile la coda delle pause.
+
+La sensibilità alla soglia è un controllo importante: passando da 40 a 60 e 80 ms, il numero di pause lunghe è 14, 13 e 13, mentre il CV On rimane tra 0,094 e 0,102. Quindi la conclusione di fondo — intervalli attivi regolari con poche pause — non dipende molto dalla scelta di 60 ms, pur restando una classificazione euristica.
+
+## 4. Come modelli le dimensioni dei pacchetti
+
+Le lunghezze osservate hanno media 88,85 B, mediana 89 B, deviazione standard 3,04 B e intervallo 50–116 B. La maggior parte dei pacchetti è quindi concentrata attorno a 89 B, con alcuni valori più piccoli o più grandi.
+
+Hai scelto di campionare \(W\) dalla distribuzione empirica, cioè estrarre casualmente dimensioni già osservate. Questo evita di imporre, per esempio, una distribuzione normale a valori discreti e limitati. Inoltre il campionamento empirico non può generare dimensioni impossibili, come valori negativi.
+
+Nel codice usato per la traccia sintetica le dimensioni vengono campionate indipendentemente dagli intervalli e dallo stato On/Off. È un’ipotesi semplificatrice dichiarata nel report: il modello riproduce le distribuzioni marginali, ma non conserva eventuali correlazioni fra dimensione, tempo d’arrivo e pausa.
+
+## 5. Come viene generata la traccia sintetica
+
+Il generatore costruisce una nuova sequenza fino a raggiungere una finestra di osservazione pari a 30,965 s:
+
+1. sceglie una durata empirica di una sequenza On;
+2. genera gli inter-arrivi On dalla Gamma adattata;
+3. inserisce una pausa ricampionata dagli intervalli Off osservati;
+4. ripete il ciclo fino alla fine della finestra;
+5. assegna a ogni pacchetto una dimensione campionata dai valori osservati.
+
+Il seed casuale fisso rende ripetibile il risultato. La traccia ottenuta contiene 1.384 pacchetti e ha un bitrate medio di 31,723 kbit/s, rispetto ai 31,150 kbit/s osservati: uno scarto di circa 1,84%.
+
+Il conteggio sintetico non è vincolato a essere 1.357. È una realizzazione casuale del modello; imporre lo stesso numero significherebbe aggiungere un vincolo che il generatore non ha. Lo scarto contenuto del bitrate è un buon confronto descrittivo, ma una singola traccia sintetica non dimostra da sola che il modello sia perfetto.
+
+## 6. Che cosa mostrano i grafici
+
+La figura confronta la cattura osservata con la traccia sintetica in modi diversi:
+
+- **Scatter degli inter-arrivi rispetto all’indice del pacchetto:** l’asse verticale logaritmico consente di vedere insieme gli intervalli tipici attorno a 20 ms e le pause molto più lunghe. Aiuta anche a capire se il comportamento cambia nel corso della traccia.
+- **Scatter delle dimensioni rispetto all’indice:** mostra che la dimensione è concentrata soprattutto attorno a 89 B e rende visibili i valori più piccoli e più grandi.
+- **CDF degli inter-arrivi:** confronta l’intera distribuzione cumulativa. La parte ripida attorno a 20 ms riflette la regolarità degli intervalli attivi; la coda rappresenta le pause.
+- **CDF delle dimensioni:** confronta la distribuzione empirica e quella sintetica. Poiché \(W\) viene ricampionato empiricamente, è normale che le CDF siano molto simili: questo verifica soprattutto che il ricampionamento sia stato implementato in modo coerente.
+- **Bitrate su finestre di 20 ms, 100 ms e 1 s:** sono tre risoluzioni temporali della stessa sequenza. A 20 ms il grafico è molto frastagliato e mette in evidenza la granularità dei pacchetti; a 100 ms mostra meglio le raffiche; a 1 s è più regolare e fa vedere l’andamento medio, ma nasconde i dettagli rapidi.
+
+I grafici mostrano dunque sia la somiglianza delle distribuzioni sia differenze temporali fra le due sequenze. Non sono test statistici formali: sono confronti visivi e descrittivi, adatti allo scopo del report breve.
+
+## 7. Perché compare anche lo screen sharing
+
+Il paragrafo finale è un confronto esplorativo, non un secondo modello completo. Nella finestra nominale 295–355 s hai selezionato 356 pacchetti del flusso UDP candidato 150, tra 315,12 e 350,07 s. Il bitrate è 60,01 kbit/s fra il primo e l’ultimo pacchetto, ma scende a 34,96 kbit/s se lo si media su tutti i 60 secondi della fase nominale, includendo i periodi senza pacchetti di quel flusso.
+
+Le dimensioni sono molto più grandi di quelle della traccia vocale e gli inter-arrivi sono più variabili. Raggruppando pacchetti adiacenti distanti al massimo 3 ms ottieni 96 burst, ma con soglie di 1 o 5 ms ne ottieni 121 o 89. Questo mostra che la definizione dei burst influenza il risultato. Inoltre il traffico è cifrato e 35 pacchetti ricompaiono dopo la fase nominale: perciò il testo lo definisce correttamente un flusso candidato, non una prova certa del traffico di screen sharing.
+
+## In sintesi
+
+Il report descrive un **modello a livello di pacchetto** per l’uplink vocale di Discord: inter-arrivi On Gamma, pause Off empiriche, dimensioni empiriche e batch unitario \(B_i=1\). La traccia sintetica e i grafici servono a verificare se questo modello riproduce ragionevolmente il comportamento osservato. La conclusione va limitata a quel flusso e a quei circa 31 secondi di cattura: non è un modello del codec interno di Discord né di tutte le sue modalità di traffico.
