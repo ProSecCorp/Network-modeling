@@ -1,42 +1,17 @@
-# Guide to capture Whatsapp packets
+# Homework 1: workflow
 
-## Tools
+## Capture plan
 
-- Wireshark
-- Python
+| Phase | Activity | Planned duration |
+|---|---|---:|
+| A | WhatsApp open, no messages sent | 60 s |
+| B | Send 10 text messages, one every 5 s | 50 s |
+| C | Idle interval | 30 s |
+| D | Send three files of different sizes (about 30 B, 2 MB, 30 MB) | 60-120 s |
+| E | Final idle interval | 30 s |
 
-## Actions
+## Trace selection and model
 
-| Fase | Azione                                      | Durata indicativa |
-|------|---------------------------------------------|-------------------|
-| A    | WhatsApp aperto, senza inviare nulla        | 60 s              |
-| B    | Invio di 10 messaggi di testo, uno ogni 5 s | 50 s              |
-| C    | Pausa senza invii                           | 30 s              |
-| D    | Invio di 3 file di dimensioni diverse       | 60-120 s          |
-| E    | Pausa finale                                | 30 s              |
+The capture was exported from Wireshark with display filter `ip.stream==66` to `csv_files/whatsapp_ip.stream=66.tsv`. It contains both directions. The source analysis selects packets from `192.168.2.42` to `31.13.86.51`, uses 100 ms fixed windows, and defines `A_i` as active-window inter-event time, `B_i` as packets per active window, and `W_i,j` as frame length in bytes. Empty windows contribute elapsed time to `A_i` and are not counted as events.
 
-## Analyze endpoints
-
-For IPv4
-- 31.13.86.51 --> whatsapp-cdn-shv-01-mxp1.fbcdn.net
-- 157.240.203.60 --> whatsapp-cdn-shv-01-mxp2.fbcdn.net
-
-For TCP:
-- 157.240.203.60 --> whatsapp-cdn-shv-01-mxp2.fbcdn.net
-  
-For UDP:
-- 31.13.86.51 --> whatsapp-cdn-shv-01-mxp1.fbcdn.net
-- 157.240.203.60 --> whatsapp-cdn-shv-01-mxp2.fbcdn.net
-
-## Filter
-
-We set the filter to the ip streams using `ip.stream==66` to show only the stream towards the `31.13.86.51` ip address identifying the main whatsapp server and including both TCP and UDP protocols.
-
-## Statistics analysis and sinthetic trace
-
-Windows of `100ms` and every non empty window as an event.
-Variables:
-
-A<sub>i</sub>: time between the first packet of two windows 
-B<sub>i</sub>: packets observed in a window
-W<sub>i</sub>,<sub>j</sub>: size of frame `j` inside window `i`
+Run the reproducible analysis with `python/analyze.py` (details in `python/README.md`). It creates empirical and synthetic event tables, a synthetic packet trace, summary statistics, and comparison plots under `python/results/`. The report in `report/Homework1.tex` uses these definitions and figures and is limited to two pages.
