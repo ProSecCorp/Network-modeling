@@ -1,0 +1,76 @@
+\documentclass[10pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage[margin=1.2cm]{geometry}
+\usepackage{graphicx,amsmath,microtype,caption}
+\microtypesetup{expansion=false}
+\graphicspath{{figure/}}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{2pt}
+\setlength{\textfloatsep}{6pt plus 2pt minus 2pt}
+\setlength{\floatsep}{5pt plus 2pt minus 2pt}
+\setlength{\intextsep}{5pt plus 2pt minus 2pt}
+\captionsetup{font=footnotesize,skip=2pt}
+
+\title{Network Modeling - AY 2026/27\\
+Homework 1 - Traffic source modeling of a WhatsApp conversation}
+\author{Filippo Bellon - Student ID: 2199368}
+\date{}
+
+\begin{document}
+\maketitle
+\vspace{-2em}
+\begin{abstract}\small
+    This report models one WhatsApp server conversation from a 4.5-minute capture. Its bursty traffic makes CBR unsuitable; VBR and ON/OFF are assessed. Threshold sensitivity shows that this incomplete flow cannot support a robust parametric ON/OFF fit, so I compare it with a reproducible synthetic trace built from the observed batch statistics.
+\end{abstract}
+\vspace{-0.6em}
+\section{Measurement}
+Experiment captured a total of 270s of Whatsapp chat traffic, with messages at 80 to 130 s and file transfers at 180, 210, and 230 s. I analyze the uplink (192.168.2.42 to 31.13.86.51) to the Whatsapp server: 28,107 packets on a total span of 157 s. From capture start, 8 packets precede messaging, none occur during it, 19 fall in the following pause, and 28,080 after the first file-transfer time. The flow ends near the third transfer's scheduled time around 230 s from the start and 40 s before captured traffic ends. $W$ is exported Ethernet frame length.
+
+At packet level, $\Delta t$ is the consecutive-packet gap. The MWPP event is defined at batch level: each non-empty 100 ms bin is an event, with $A_i$ the gap between consecutive event times, $B_i$ its packet count, and $W_{i,j}$ each frame length. Thus $A_i$ describes batch inter-arrivals, while $\Delta t$ describes packet-level gaps. Empty bins count as elapsed time, not zero-size batches. There are 44 active of 1,573 bins. Mean uplink rate is 1.839 Mbit/s.
+
+\begin{table}[ht]
+    \centering\scriptsize
+    \caption{Observed statistics (sample standard deviation).}
+    \label{tab:stats}
+    \begin{tabular}{lrrrrrr}
+        \hline
+        Variable                   & $n$    & Mean    & Median    & SD     & CV     & Range                      \\
+        \hline
+        Packet gap $\Delta t$ (s)  & 28,106 & .005594 & .00000143 & .6523  & 116.61 & $4.8\cdot10^{-7}$--103.262 \\
+        Batch gap $A_i$ (s)        & 43     & 3.656   & .100      & 16.468 & 4.50   & .024--103.284              \\
+        Batch size $B_i$ (packets) & 44     & 638.8   & 946.5     & 439.3  & .688   & 1--966                     \\
+        Frame length $W_{i,j}$ (B) & 28,107 & 1,286.1 & 1,294     & 87.1   & .068   & 71--1,294                  \\
+        \hline
+    \end{tabular}
+\end{table}
+
+\section{Source models and synthetic trace}
+CBR's fixed packet size and periodic arrivals conflict with the variable gaps and bursts. VBR is more plausible because $A_i$ and $B_i$ vary, though 99.1\% of frames are 1,294 bytes. Their CVs (116.61 for packet gaps, 4.50 for batch gaps) indicate burstiness. ON/OFF could represent transfers separated by inactivity. A $3\times$median packet-gap cutoff (4.29 $\mu$s) marks 2,940 gaps OFF and is unsuitable; cutoffs of 40,60 and 80 ms mark 9, 8 and 6 OFF gaps respectively. At 60 ms, eight OFF gaps separate nine ON runs (only six of which contain more than one packet), too few to estimate reliable ON/OFF durations. This check is descriptive, not a fitted ON/OFF model.
+
+For packet-level $\Delta t$, a heavy-tailed renewal process may be a plausible candidate model: its inter-arrival tail follows $P[\Delta t>t]\sim c\,t^{-\alpha}$. The observed CV of 116.61, median of 1.43 $\mu$s, and tail up to 103.262 s are consistent with strong variability, but this trace is too limited to justify a reliable parametric fit or estimate the tail parameter.
+
+As a baseline MWPP, I independently resample observed active-bin gaps $A_i$, counts $B_i$, and lengths $W_{i,j}$ with replacement, generating events to the 157.221 s horizon; event count is random. This empirical marginal model however does not preserve dependencies between the processes.
+
+\section{Results and discussion}
+The synthetic run has 104 events, 66,472 packets, and 4.351 Mbit/s, versus 28,107 packets and 1.839 Mbit/s observed (+136.6\%). Its largest event gap is 30.85 s (observed: 103.28 s): missing this rare gap overproduces events. Resampling only 43 observed gaps is uncertain; matching marginals does not ensure a close and accurate realization.
+
+Figures~\ref{fig:compare} to \ref{fig:trace} compare empirical and synthetic CDFs, quantiles, batch sizes, and packet lengths. This single conversation cannot represent the full 4.5-minute session; the results describe only the captured uplink.
+
+\begin{figure}[!ht]
+    \centering\includegraphics[width=0.75\linewidth]{cdf_comparison.png}
+    \caption{Observed and synthetic empirical CDFs of active-bin gap $A$, batch size $B$, and frame length $W$.}
+    \label{fig:compare}
+\end{figure}
+\begin{figure}[!ht]
+    \centering\includegraphics[width=.75\linewidth]{qq_comparison.png}
+    \caption{Observed versus synthetic quantiles of $A$ and $B$; dashed line denotes equality.}
+    \label{fig:qq}
+\end{figure}
+\begin{figure}[!ht]
+    \centering\includegraphics[width=.75\linewidth]{trace_comparison.png}
+    \caption{Batch-size distribution and packet-length trace/frequency comparison.}
+    \label{fig:trace}
+\end{figure}
+\end{document}
