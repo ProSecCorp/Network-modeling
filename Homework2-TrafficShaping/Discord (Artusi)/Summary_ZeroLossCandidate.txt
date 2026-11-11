@@ -1,0 +1,16 @@
+Homework 2 TBF -> LBF simulation
+Input packets: 26003
+Forwarded packets: 25996
+Total losses: 7
+Packet loss rate: 0.026920%
+TBF input-buffer drops: 1
+TBF bucket-too-small drops: 0
+LBF output-buffer drops: 6
+Offered throughput: 30.789 kbit/s
+Forwarded throughput: 30.779 kbit/s (99.97% of offered)
+Mean end-to-end shaper delay: 16.977 ms
+Delay p95 / p99: 17.420 / 18.980 ms
+Mean absolute consecutive-packet delay variation: 0.223 ms
+TBF bucket: 116 bytes; token rate: 5250 bytes/s
+TBF input buffer: 0 bytes
+LBF service rate: 5250 bytes/s; output buffer: 100 bytes

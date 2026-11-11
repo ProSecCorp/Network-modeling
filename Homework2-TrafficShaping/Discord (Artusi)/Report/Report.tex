@@ -1,0 +1,121 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[english]{babel}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,booktabs,graphicx}
+\usepackage[margin=1.55cm,top=1.35cm,bottom=1.4cm]{geometry}
+\setlength{\parindent}{1em}
+\setlength{\parskip}{2pt}
+\setlength{\textfloatsep}{6pt}
+\setlength{\intextsep}{5pt}
+\renewcommand{\abstractname}{Abstract}
+\title{Network modeling - AY 2026/2027\\Homework 2 - Traffic shaping}
+\author{Emanuele Artusi - ID 2198545\\\textit{University of Padua}}
+\date{}
+\begin{document}
+\maketitle
+\vspace{-1.7em}
+\begin{abstract}
+A Discord voice-uplink source model from Homework 1 drives a finite-buffer Token Bucket Filter (TBF) followed by a Leaky Bucket Filter (LBF). A five-parameter sweep identifies feasible settings on a short trace; two candidate settings are then compared on a fixed 600-s synthetic realization. Under the declared project targets, the lower-rate configuration is resource-efficient with 0.831\% loss, while a modest rate increase reduces loss to 0.027\%.
+\end{abstract}
+\vspace{-0.8em}
+
+\section{Traffic source}
+Homework 1 characterizes outbound UDP packets observed during a Discord voice call. The source is modeled as an On--Off packet process: active inter-arrivals are drawn from a moment-matched Gamma distribution, long gaps are resampled empirically, and frame lengths are resampled from the observed packets. Encrypted traffic does not reveal codec frames or application-level batches, so the model uses one packet per event (\(B_{\mathrm{batch}}=1\)). \(W_i\) is the captured frame length, including network headers, rather than the encoded audio payload.
+
+The fit uses 1,357 measured packets over 30.965 s. The median inter-arrival is 19.995 ms and the On--Off threshold is three times that value, 59.986 ms. The 1,343 On gaps have mean 19.854 ms and are modeled with Gamma shape 96.80 and scale 0.205 ms; the 13 Off gaps are resampled empirically because their sample is small. Observed lengths range from 50 to 116 B (mean 88.85 B). The model samples lengths independently of timing and therefore does not preserve any possible size--state correlation.
+
+For the confirmation experiment, the Homework 1 generator produced a 600-s trace with fixed seed 20261111. It contains 26,003 packets; the final packet arrives at 599.951 s. Of its 26,002 gaps, 265 exceed the 59.986-ms threshold. Offered traffic is 30.789 kbit/s when measured from the first to the last generated packet. The long trace gives approximately 260 observations in the upper 1\% of the packet-delay distribution, versus about 14 in the 1\% tail of the 1,384-packet short realization.
+
+\section{Composite shaper and implementation}
+The shaper is simulated in logical time. The TBF starts with a full bucket \(T(0)=b\). Between packet events, token content evolves as
+\[
+T(t)=\min\{b,\;T(t_0)+\rho(t-t_0)\}.
+\]
+A packet of length \(W_i\) can leave the TBF only if \(T(t)\geq W_i\); it then consumes \(W_i\) tokens. Otherwise it waits FIFO in the finite input buffer \(B_{\mathrm{in}}\). The buffer occupancy counts bytes of packets waiting for tokens. A packet that cannot fit is dropped. If a packet is larger than \(b\), the simulator drops it explicitly because it can never accumulate enough tokens.
+
+The LBF is a non-preemptive FIFO server with rate \(\mu\) bytes/s. A packet of length \(W_i\) needs \(W_i/\mu\) seconds of transmission, and its output timestamp is its service-completion time. \(B_{\mathrm{out}}\) limits waiting bytes only; the packet currently being transmitted is in service and is not counted against this buffer. An arriving packet is dropped if it cannot fit in the waiting buffer. These conventions model both finite buffers required by the assignment and allow losses at either stage to be attributed separately.
+
+The source and output files use the same three-column schema: packet ID, relative timestamp, and packet length in bytes. IDs are preserved; the input timestamp is generation time and the output timestamp is successful LBF completion. Dropped packets are absent from the output trace. Packet delay therefore includes TBF waiting, LBF queueing, and serialization, but excludes propagation, processing, and any other network-path delay. The implementation and run instructions are in \texttt{simulate\_shaper.py} and the accompanying README.
+
+\section{QoS indicators and targets}
+The selected KPIs reflect the interactive voice source and the queueing mechanisms covered in the course. Throughput checks that shaping preserves the source's offered traffic. Packet delay captures both waiting stages and transmission time. Delay percentiles expose the tail that a mean alone can hide. Jitter is treated as delay variation, which the QoS lecture identifies as important to streaming and playout. Packet loss rate measures packets discarded because a finite buffer cannot accommodate them.
+
+For each forwarded packet \(i\), delay is \(d_i=t_i^{\mathrm{out}}-t_i^{\mathrm{in}}\). Mean delay is \(\bar d=N_f^{-1}\sum_i d_i\); p95 and p99 are empirical quantiles of \(\{d_i\}\). The reported jitter is the mean absolute difference in delay between successive forwarded packets, \(J=(N_f-1)^{-1}\sum_{i=2}^{N_f}|d_i-d_{i-1}|\). Packet loss rate is \((N-N_f)/N\). Forwarded throughput is \(8\sum_{i\in\mathrm{out}}W_i/(t_{\mathrm{last,out}}-t_{\mathrm{first,in}})\); the offered rate uses all input bytes over the interval between first and last generation times.
+
+The assignment does not prescribe numerical QoS limits. We use explicit project targets: forwarded throughput at least 95\% of offered rate; p95 shaping delay no more than 150 ms; mean absolute delay variation no more than 30 ms; and packet loss no more than 1\%. The throughput target preserves nearly all offered voice traffic; the delay and jitter bounds constrain added shaping time and variation; the loss target limits buffer-overflow effects. These are design assumptions, not guarantees specified by the lectures. Mean and p99 delay are reported as descriptive statistics, while p95 is the delay feasibility constraint. Since propagation is excluded, satisfying a 150-ms shaper-delay limit alone does not prove an end-to-end delay bound.
+
+\section{Sensitivity analysis}
+The first sweep uses the 30.965-s synthetic trace to locate the feasible region before spending computation on long validation runs. It evaluates all combinations in Table~\ref{tab:grid}, for 3,000 total configurations. A configuration is feasible only if it satisfies all four targets above. To make the resource choice reproducible, selection is lexicographic: minimize configured storage \(b+B_{\mathrm{in}}+B_{\mathrm{out}}\), then minimize the configured-rate sum \(\rho+\mu\). Storage and rate are kept as separate engineering quantities rather than combined using an arbitrary conversion factor.
+
+\begin{table}[h]
+\centering
+\small
+\caption{Parameter values in the short-trace sensitivity sweep.}
+\label{tab:grid}
+\begin{tabular}{ll}
+\toprule
+Parameter & Values \\
+\midrule
+TBF bucket \(b\) (B) & 116, 150, 200, 250 \\
+TBF token rate \(\rho\) (B/s) & 4000, 4250, 4500, 4750, 5000, 5250 \\
+TBF input buffer \(B_{\mathrm{in}}\) (B) & 0, 100, 150, 200, 300 \\
+LBF service rate \(\mu\) (B/s) & 4500, 4750, 5000, 5250, 5500 \\
+LBF output buffer \(B_{\mathrm{out}}\) (B) & 0, 100, 150, 200, 300 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Of 3,000 settings, 1,559 satisfy the project targets on the short realization. The lowest-storage feasible point has \(b=116\) B, \(B_{\mathrm{in}}=0\) B, \(B_{\mathrm{out}}=100\) B, \(\rho=4750\) B/s, and \(\mu=4750\) B/s. The minimum bucket equals the largest length in the empirical packet-size sample and thus permits every packet in this realization, but leaves no burst allowance beyond one maximum-sized packet. Two points were then checked on the same 600-s input: this resource-efficient point and a higher-rate point with identical storage. This confirmation focuses the final comparison on the relevant trade-off rather than repeating the full grid on a longer trace.
+
+\section{Results and discussion}
+Both long-run settings use \(b=116\) B, \(B_{\mathrm{in}}=0\) B, and \(B_{\mathrm{out}}=100\) B; their total configured storage is 216 B. The lower-rate point has 216 losses (179 at the TBF input buffer and 37 at the LBF output buffer). The higher-rate point has seven losses (one TBF and six LBF drops). Both satisfy the selected targets. Table~\ref{tab:results} reports the principal KPIs.
+
+\begin{table}[h]
+\centering
+\small
+\caption{Validation on the same 600-s source realization.}
+\label{tab:results}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lrrrrrr}
+\toprule
+Setting & \(\rho=\mu\) (B/s) & Lost & Loss (\%) & Throughput (kbit/s) & Mean/p95/p99 delay (ms) & Mean jitter (ms)\\
+\midrule
+Lower-rate & 4,750 & 216 & 0.831 & 30.521 (99.13\%) & 19.338 / 21.937 / 23.417 & 0.768\\
+Higher-rate & 5,250 & 7 & 0.027 & 30.779 (99.97\%) & 16.977 / 17.420 / 18.980 & 0.223\\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\noindent\textbf{Loss--rate trade-off.} The higher-rate point reduces measured loss by 0.804 percentage points and lowers p95 delay by 4.52 ms without increasing configured storage. The lower-rate point is selected under the stated resource ranking because its 0.831\% loss remains below the 1\% limit and \(\rho+\mu\) is 1,000 B/s lower. If the acceptable loss target were tightened below 0.831\%, this selection would change; the higher-rate point remains below 0.03\% on this trace.
+
+\begin{center}
+\setlength{\unitlength}{1mm}
+\begin{picture}(120,48)
+\put(24,6){\line(1,0){88}}
+\put(24,6){\line(0,1){34}}
+\put(17,5){\makebox(7,3)[r]{\tiny 0}}
+\put(13,21){\makebox(11,3)[r]{\tiny 0.5}}
+\put(13,37){\makebox(11,3)[r]{\tiny 1.0}}
+\put(23,22){\line(1,0){89}}
+\put(23,38){\line(1,0){89}}
+\put(40,6){\rule{18mm}{26.58mm}}
+\put(77,6){\rule{18mm}{0.86mm}}
+\put(33,1){\makebox(32,4){\tiny \(\rho=\mu=4750\)}}
+\put(70,1){\makebox(32,4){\tiny \(\rho=\mu=5250\)}}
+\put(112,38){\makebox(8,3)[l]{\tiny Loss (\%)}}
+\end{picture}
+\end{center}
+
+The loss breakdown helps explain why the two settings behave differently. With \(B_{\mathrm{in}}=0\), a packet that arrives before enough tokens have accumulated cannot wait at the TBF and is discarded immediately; this accounts for most losses at the lower rate. The finite LBF waiting buffer contributes a smaller share. Increasing \(\rho\) reduces token-starvation drops, while increasing \(\mu\) drains the LBF queue faster. In this run, raising both rates reduced TBF drops from 179 to one and LBF drops from 37 to six without changing the 216-B storage allocation.
+
+The minimum bucket is exactly the maximum packet length observed in the Homework 1 training sample. It satisfies the assignment's requirement that a packet fit in the token bucket, but it is a boundary setting: it allows no burst larger than one maximum-sized packet at an initially full bucket. The empirical packet-size model cannot produce lengths above its observed maximum, so this result should not be extrapolated to a source with larger frames. A larger \(B_{\mathrm{in}}\) or \(B_{\mathrm{out}}\) would provide more tolerance to bursts, at the cost of storage and potentially more queueing delay; those alternatives appear in the short-trace grid but were not revalidated over 600 s.
+
+The resource criterion is deliberately explicit. Both selected points require 216 B of configured storage; the tie-breaker therefore selects the smaller \(\rho+\mu\) sum, 9,500 rather than 10,500 B/s. This rate sum is a comparison of configured service capacities, not a physical energy measurement. If the design objective gives greater weight to voice continuity than to rate provisioning, the higher-rate point is preferable under the measured 1% loss limit. A stricter loss target would likewise change the selected point.
+
+In relative terms, the 10.5\% increase in the configured-rate sum reduces packet losses by 96.8\%, p95 delay by 20.6\%, and mean jitter by 71.0\% on this trace. The lower-rate point is therefore preferable only under the declared priority of minimizing provisioned rate after meeting the loss target; it is not the point with the best voice-quality indicators. A nonzero TBF input buffer is another possible operating choice: it would retain packets during temporary token shortages, but consume additional memory and could add waiting delay. The selected pair isolates the rate trade-off by holding both buffer capacities constant.
+
+The 600-s run provides 26,003 packet observations and about 260 observations in the upper 1\% tail, improving percentile estimates relative to the short sweep trace. It still represents only one seeded realization, so results do not quantify variation across independent runs. Packet sizes are resampled independently of timing, and captured encrypted datagrams are not necessarily codec frames. The model also omits propagation and competing traffic. The reported QoS therefore characterizes this source and shaper, not Discord's full end-to-end user experience.
+
+\end{document}
+
