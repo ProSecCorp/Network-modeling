@@ -14,3 +14,8 @@ Mean absolute consecutive-packet delay variation: 0.768 ms
 TBF bucket: 116 bytes; token rate: 4750 bytes/s
 TBF input buffer: 0 bytes
 LBF service rate: 4750 bytes/s; output buffer: 100 bytes
+
+Sensitivity results: Sensitivity_Analysis.csv
+QoS design targets: delay p95 <= 150 ms, mean delay variation <= 30 ms, loss <= 1%, throughput >= 95% of offered.
+Resource ranking: minimum (b + Bi + Bo) storage bytes, then minimum sum of configured rates.
+Lowest-resource feasible grid point: b=116 B, rho=4750 B/s, Bi=0 B, mu=4750 B/s, Bo=100 B.

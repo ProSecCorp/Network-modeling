@@ -12,7 +12,14 @@ by Homework 1. The simulator uses only the Python standard library.
   parameters, and (when enabled) the lowest-resource feasible grid point.
 - `Sensitivity_Analysis.csv`: one row for each parameter combination, with
   its KPIs and whether it meets the stated design targets.
-- `simulate_shaper.py`: trace conversion and TBF → LBF discrete-event model.
+- `source_module.py`: converts the Homework 1 synthetic trace or generates a
+  longer MWPP realization, then writes the Homework 2 input format.
+- `simulate_shaper.py`: applies the TBF → LBF discrete-event shaper and runs
+  the optional sensitivity analysis.
+- `voice_model.py`, `voice_model_samples.csv`, and
+  `voice_synthetic_trace.csv`: local copies of the Homework 1 model and its
+  input/output data needed to reproduce source generation. The samples file
+  contains only relative time and frame length, without IP addresses or ports.
 
 ## Run
 
@@ -22,11 +29,10 @@ From this directory:
 python .\simulate_shaper.py
 ```
 
-By default, the script reads
-`../../Homework1-SourceModel/Discord (Artusi)/results/voice/voice_synthetic_trace.csv`,
-converts it to `Input_Traffic_Trace.txt`, simulates the initial parameter set,
-and evaluates 3000 combinations in the refined sensitivity grid. To use an already
-converted input trace, pass `--reuse-input`. Parameters can be changed from
+By default, the script reads the local `voice_synthetic_trace.csv`, converts it
+to `Input_Traffic_Trace.txt`, simulates the initial parameter set, and evaluates
+the sensitivity grid. To use an already converted input trace, pass
+`--reuse-input`. Parameters can be changed from
 the command line; rates are in bytes/s and capacities are in bytes. For example:
 
 ```powershell
@@ -39,9 +45,8 @@ The five grid axes can be changed independently with `--bucket-grid`,
 `--no-sensitivity` to run only one configuration.
 
 For the longer statistical experiment, generate a 600 s MWPP trace directly
-from the Homework 1 model and compare the two leading grid candidates on that
-same trace. This requires the local file
-`../../Homework1-SourceModel/Discord (Artusi)/data/private/voice_uplink.csv`.
+from the local Homework 1 model and compare the two leading grid candidates on
+that same trace. All inputs needed for this command are included in this folder.
 The fixed seed makes the generated trace repeatable:
 
 ```powershell
@@ -51,6 +56,14 @@ python .\simulate_shaper.py --reuse-input --no-sensitivity --bucket-bytes 116 --
 
 The first command creates the long input trace and runs the minimum-rate
 candidate; the second reuses that exact input for the low-loss candidate.
+The source module can also be run by itself to generate only an input trace:
+
+```powershell
+python .\source_module.py --duration-seconds 600 --seed 20261111
+```
+
+The two Python modules use only the Python standard library and files in this
+folder; no Homework 1 directory or third-party package is needed at run time.
 
 ## Model and initial operating point
 

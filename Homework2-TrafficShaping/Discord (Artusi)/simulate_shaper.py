@@ -1,30 +1,32 @@
-"""Convert the Homework 1 Discord voice trace and simulate TBF -> LBF shaping.
+"""Simulate the Homework 2 TBF -> LBF shaper for the Discord voice trace.
 
 Rates and packet sizes use bytes and seconds throughout. The TBF is a FIFO
 shaper with finite input buffer Bi; the LBF is a non-preemptive FIFO server
 with finite output waiting buffer Bo.
+
+Author disclosure: I adapted some implementation ideas from online examples
+and used ChatGPT for coding assistance. I reviewed and adapted the code for
+this assignment.
 """
 from __future__ import annotations
 
 import argparse
 import csv
-import importlib.util
 import itertools
-import random
 from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 
+from source_module import (
+    DEFAULT_SOURCE,
+    INPUT_TRACE,
+    Packet,
+    convert_source,
+    generate_mwpp_trace,
+    read_input,
+)
 
 HERE = Path(__file__).resolve().parent
-WORKSPACE_ROOT = HERE.parents[1]
-DEFAULT_SOURCE = (
-    WORKSPACE_ROOT / "Homework1-SourceModel" / "Discord (Artusi)"
-    / "results" / "voice" / "voice_synthetic_trace.csv"
-)
-H1_MODEL = WORKSPACE_ROOT / "Homework1-SourceModel" / "Discord (Artusi)" / "scripts" / "voice_model.py"
-H1_EMPIRICAL = WORKSPACE_ROOT / "Homework1-SourceModel" / "Discord (Artusi)" / "data" / "private" / "voice_uplink.csv"
-INPUT_TRACE = HERE / "Input_Traffic_Trace.txt"
 OUTPUT_TRACE = HERE / "Output_Traffic_Trace.txt"
 
 # Initial reproducible operating point; sensitivity analysis will vary these.
@@ -36,87 +38,10 @@ DEFAULT_OUTPUT_BUFFER_BYTES = 2400.0
 
 
 @dataclass(frozen=True)
-class Packet:
-    packet_id: int
-    arrival_s: float
-    length_bytes: int
-
-
-@dataclass(frozen=True)
 class Result:
     packet: Packet
-    tbf_departure_s: float
     lbf_completion_s: float | None
     loss_stage: str | None
-
-
-def convert_source(source_path: Path, destination: Path) -> list[Packet]:
-    """Convert H1's semicolon trace to the assignment's comma CSV format."""
-    packets: list[Packet] = []
-    with source_path.open("r", encoding="utf-8-sig", newline="") as stream:
-        reader = csv.DictReader(stream, delimiter=";")
-        required = {"time_from_start_s", "frame_len_W_bytes"}
-        if not reader.fieldnames or not required.issubset(reader.fieldnames):
-            raise ValueError(f"Unexpected source trace columns: {reader.fieldnames}")
-        for packet_id, row in enumerate(reader, start=1):
-            timestamp = float(row["time_from_start_s"])
-            length = int(float(row["frame_len_W_bytes"]))
-            if timestamp < 0 or length <= 0:
-                raise ValueError(f"Invalid packet at row {packet_id + 1}")
-            packets.append(Packet(packet_id, timestamp, length))
-    if not packets:
-        raise ValueError(f"No packets found in {source_path}")
-    write_input_trace(packets, destination)
-    return packets
-
-
-def write_input_trace(packets: list[Packet], destination: Path) -> None:
-    with destination.open("w", encoding="utf-8", newline="") as stream:
-        writer = csv.writer(stream)
-        writer.writerow(["Packet_ID", "Timestamp_relative_seconds", "Packet_length_bytes"])
-        writer.writerows((p.packet_id, f"{p.arrival_s:.9f}", p.length_bytes) for p in packets)
-
-
-def generate_mwpp_trace(duration_s: float, seed: int, destination: Path) -> list[Packet]:
-    """Sample a longer trace using Homework 1's fitted MWPP generator."""
-    if duration_s <= 0:
-        raise ValueError("MWPP duration must be positive")
-    if not H1_MODEL.is_file() or not H1_EMPIRICAL.is_file():
-        raise FileNotFoundError(
-            "Long-trace generation needs Homework 1 voice_model.py and "
-            f"data/private/voice_uplink.csv ({H1_EMPIRICAL})"
-        )
-    spec = importlib.util.spec_from_file_location("homework1_voice_model", H1_MODEL)
-    if spec is None or spec.loader is None:
-        raise ImportError(f"Could not load Homework 1 source model at {H1_MODEL}")
-    model = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(model)
-    _, observed_sizes, observed_interarrivals = model.read_trace(H1_EMPIRICAL)
-    threshold = 3 * model.quantile(observed_interarrivals, 0.5)
-    times, sizes, *_ = model.generate_trace(
-        duration_s, observed_interarrivals, observed_sizes, threshold, random.Random(seed)
-    )
-    packets = [Packet(i, t, int(size)) for i, (t, size) in enumerate(zip(times, sizes), start=1)]
-    write_input_trace(packets, destination)
-    return packets
-
-
-def read_input(path: Path) -> list[Packet]:
-    packets: list[Packet] = []
-    with path.open("r", encoding="utf-8-sig", newline="") as stream:
-        reader = csv.DictReader(stream)
-        expected = ["Packet_ID", "Timestamp_relative_seconds", "Packet_length_bytes"]
-        if reader.fieldnames != expected:
-            raise ValueError(f"Input must have columns {expected}")
-        for row in reader:
-            packets.append(Packet(int(row[expected[0]]), float(row[expected[1]]), int(row[expected[2]])))
-    if not packets:
-        raise ValueError(f"No packets found in {path}")
-    if any(p.length_bytes <= 0 or p.arrival_s < 0 for p in packets):
-        raise ValueError("Packet lengths must be positive and arrival times nonnegative")
-    if any(packets[i].arrival_s > packets[i + 1].arrival_s for i in range(len(packets) - 1)):
-        raise ValueError("Input packets must be ordered by arrival timestamp")
-    return packets
 
 
 def simulate(
@@ -191,7 +116,7 @@ def simulate(
     results: list[Result] = []
     for packet, tbf_departure_s, tbf_loss in tbf_events:
         if tbf_loss:
-            results.append(Result(packet, tbf_departure_s, None, tbf_loss))
+            results.append(Result(packet, None, tbf_loss))
             continue
 
         while active_completion_s is not None and active_completion_s <= tbf_departure_s + 1e-12:
@@ -205,14 +130,14 @@ def simulate(
         if active_completion_s is None:
             completion_s = tbf_departure_s + packet.length_bytes / service_rate_Bps
             active_completion_s = completion_s
-            results.append(Result(packet, tbf_departure_s, completion_s, None))
+            results.append(Result(packet, completion_s, None))
         elif waiting_bytes + packet.length_bytes <= output_buffer_bytes:
             completion_s = active_completion_s + (waiting_bytes + packet.length_bytes) / service_rate_Bps
             waiting.append((packet, completion_s))
             waiting_bytes += packet.length_bytes
-            results.append(Result(packet, tbf_departure_s, completion_s, None))
+            results.append(Result(packet, completion_s, None))
         else:
-            results.append(Result(packet, tbf_departure_s, None, "LBF_OUTPUT_BUFFER"))
+            results.append(Result(packet, None, "LBF_OUTPUT_BUFFER"))
     return sorted(results, key=lambda result: result.packet.packet_id)
 
 
