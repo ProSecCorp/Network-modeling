@@ -1,0 +1,23 @@
+{
+  "input_packets": 644920,
+  "output_packets": 644920,
+  "input_drops": 0,
+  "output_drops": 0,
+  "max_input_queue_bytes": 31198255,
+  "max_output_queue_bytes": 2000000,
+  "rho_bytes_s": 2000000,
+  "bucket_bytes": 2000000,
+  "input_buffer_bytes": 40000000,
+  "mu_bytes_s": 2000000,
+  "output_buffer_bytes": 2000000,
+  "configuration": "candidate_2m",
+  "offered_Mbps": 1.8431532044444445,
+  "delivered_Mbps": 1.8431532044444445,
+  "drain_completion_s": 3505.829951677134,
+  "loss_pct": 0.0,
+  "mean_delay_s": 3.939553777848526,
+  "p95_delay_s": 11.895772692386345,
+  "p99_delay_s": 15.000264676965344,
+  "max_input_queue_MiB": 29.75297451019287,
+  "max_output_queue_MiB": 1.9073486328125
+}
