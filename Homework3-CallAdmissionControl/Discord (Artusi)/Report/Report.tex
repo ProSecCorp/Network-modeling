@@ -1,0 +1,74 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[english]{babel}\usepackage[T1]{fontenc}\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amsfonts,booktabs,graphicx,geometry}
+\geometry{margin=1.5cm}\setlength{\parskip}{3pt}\setlength{\parindent}{1em}
+\setlength{\textfloatsep}{7pt}\setlength{\intextsep}{6pt}
+\title{Network Modeling -- Homework 3: Call Admission Control}
+\author{Emanuele Artusi -- ID 2198545\\University of Padua}\date{}
+\begin{document}\maketitle\vspace{-1.8em}
+\begin{abstract}
+I extend the Discord MWPP On--Off source model and the HW2 TBF--LBF shaper with a shared finite FIFO bottleneck. I compare peak-rate and token-bucket deterministic admission with a statistical rule derived from the stationary queue-occupancy Chernoff bound discussed in class. Four independent simulation replications show the admitted-population threshold, packet loss and delay; synchronized initial phases provide a controlled dependence stress test. I discuss the difference between the analytical bound and finite-trace measurements, especially the i.i.d.-slot approximation used by the statistical rule.
+\end{abstract}\vspace{-0.5em}
+
+\section{System model and implementation}
+I generate each call as an independent realization of the HW1 fitted MWPP source. Inter-arrivals at most three times the empirical median define ON periods; ON inter-arrivals are sampled from the fitted Gamma distribution, while ON-run lengths, longer OFF gaps, and packet sizes follow their empirical distributions. Each call uses a separate source seed. For independent-phase runs, I add an independently seeded random offset in $[0,1)$ s to each call; the stress run sets all offsets to zero. I retain a unique call identifier and the packet identifier local to that call through both shaping stages and the multiplexing link.
+
+Each call first passes through a full-start TBF with token rate $\rho=5000$ B/s and bucket size $b=1200$ B. Tokens refill continuously and are capped at $b$; a packet departs the TBF when enough tokens are available. The shaped stream then enters a non-preemptive FIFO LBF at 6000 B/s with a 2400 B waiting buffer. A packet that cannot fit in a finite stage buffer is dropped at that stage. These values match the HW2 operating point. LBF completion events from all calls enter a single work-conserving FIFO bottleneck of capacity $c=18000$ B/s. Its physical waiting buffer is $B_q$ bytes; the packet in service does not count toward $B_q$. Packets arriving while the link is idle start service immediately; otherwise they join the queue if they fit, and are dropped when the waiting capacity would be exceeded.
+
+All stages advance in simulated time. I set the run length to 180 s and the warm-up to 10 s. Events before warm-up still update link state, while loss and delay statistics are collected only during the 170 s measurement interval. Utilization is the link service work falling within the measurement interval divided by $c$ times its length. With base seed 31007, replication index $r=0,1,2,3$ uses seed $31007+r$. For zero-based call index $i$, the source and phase streams use seeds $(31007+r)\cdot1009+i$ and $(31007+r)\cdot2027+i+17$, respectively. I run four independent replications for every population. The simulator records offered and dropped packet counts, delay mean and 95th percentile, and maximum waiting occupancy. I evaluate $B_q$ in 1.2 kB increments from 0 to 19.2 kB; P3 searches populations up to 10 calls and uses the three stated $\varepsilon$ targets.
+
+\section{Admission policies}
+\paragraph{P1 -- measured peak rate.} I estimate $r_p$ as the maximum bytes in any trailing 100 ms window in a 600 s single-call MWPP realization, divided by 0.1 s. The measured value is 5610 B/s. Thus $N_{\max}^{P1}=\lfloor c/r_p\rfloor=3$, independent of $B_q$. This is a window-defined empirical peak, not a hard bound on all possible future traffic. P1 is a deterministic zero-overflow guarantee only if the measured descriptor upper-bounds every future call at every relevant time scale; the finite-trace estimate cannot establish that premise.
+
+\paragraph{P2 -- token-bucket deterministic rule.} For identical calls, I apply $N\rho\le c$ and $Nb\le B_q$, giving
+\[
+N_{\max}^{P2}(B_q)=\min\!\left(\left\lfloor\frac{c}{\rho}\right\rfloor,\left\lfloor\frac{B_q}{b}\right\rfloor\right).
+\]
+The rate condition limits long-term aggregate input to no more than service; the token-bucket envelope bounds bytes over any interval $t$ by $N(b+\rho t)$. Therefore, if the envelope applies at the bottleneck and $N\rho\le c$, the burst term $Nb$ is a backlog bound. Packetization, the in-service packet convention, and finite per-call shaper drops must be handled consistently when using this as an engineering guarantee. In this experiment, P2 reaches its rate limit of three calls once $B_q\ge3600$ B.
+
+\paragraph{P3 -- statistical CAC.} I use the slotted queue bound from the CAC lecture. With slot length $\Delta=20$ ms, let $A_i(k)$ be the bytes output by shaped call $i$ in slot $k$, $A(k)=\sum_{i=1}^{N}A_i(k)$, and $C=c\Delta=360$ B be the link service per slot. The queue recursion is $Q(k+1)=\max\{0,Q(k)+A(k)-C\}$. Starting empty, its stationary overflow event can be upper-bounded by considering all possible past intervals:
+\begin{align*}
+\Pr\{Q>B_q\}
+&\le \sum_{m=1}^{\infty}\Pr\!\left\{\sum_{j=1}^{m}(A(k-j)-C)>B_q\right\}\\
+&\le e^{-\theta B_q}\sum_{m=1}^{\infty}\left[M_A(\theta)^N e^{-\theta C}\right]^m\\
+&=\frac{\exp[-\theta B_q+N\log M_A(\theta)-\theta C]}{1-\exp[N\log M_A(\theta)-\theta C]},
+\end{align*}
+where $M_A(\theta)=\mathbb E[e^{\theta A_i}]$. The geometric bound is finite only when $N\log M_A(\theta)<\theta C$. I estimate the per-call MGF from 9000 slots of a shaped single-call calibration trace, search a logarithmic grid of positive $\theta$, and use the smallest finite bound for each $N,B_q$. P3 admits the largest integer $N$ for which that bound is at most $\varepsilon$. This uses the lecture's independence approximation across both calls and slots. The empirical MGF has finite-trace uncertainty, and the ON--Off model has temporal correlation; P3 is therefore a statistical prediction to validate rather than a hard guarantee for this source.
+
+\section{Experiments and results}
+\paragraph{E1 -- Analytical dimensioning.} Figure 1 compares the three rules over the configured buffer range using a 1.2 kB grid and a step curve, as the admitted population is integer-valued. At $B_q=19.2$ kB, P1 admits three calls and P2 also admits three, while P3 admits four at each tested target $\varepsilon\in\{0.001,0.01,0.1\}$. P2 is initially buffer-limited: it admits one call at 1.2 kB, two at 2.4 kB, and three from 3.6 kB onward. P3 gives $N_{\max}=1,2,2$ at zero buffer for $\varepsilon=0.001,0.01,0.1$, respectively, then reaches four at 1.2 kB for all three targets. Thus, the three P3 curves overlap across the remaining tested range; the relaxed target does not increase the integer maximum there.
+
+\paragraph{E2 -- Simulation validation.} For each policy I simulate populations one below, at and one above its maximum for the largest configured buffer. Table 1 gives the four-replication mean; observed ranges are reported for the most relevant cases. At $N=4$, mean link utilization is 86.0\%, mean delay is 23.8 ms, and no losses were observed across 118,440 offered packets in the four runs. At $N=5$, utilization is saturated and mean loss is 6.61\% (replication range 5.26--7.59\%); mean delay rises to about 1010 ms as the queue repeatedly reaches its 19.2 kB limit. This sharp increase is consistent with the offered load exceeding link capacity. A naive independent-packet confidence interval would place the upper 95\% limit for zero losses at $N=4$ near 0.0025\%; packet losses are temporally dependent, so that interval would be optimistic and the replication count remains small.
+
+\begin{center}
+\small
+\begin{tabular}{rrrrrr}
+\toprule
+Calls $N$ & Utilization & Loss & Mean delay & 95th delay & Max queue\\
+\midrule
+2 & 42.8\% & 0\% & 20.3 ms & 23.6 ms & 116 B\\
+3 & 64.4\% & 0\% & 21.0 ms & 24.7 ms & 205 B\\
+4 & 86.0\% & 0\% & 23.8 ms & 30.6 ms & 445 B\\
+5 & 100.0\% & 6.61\% & 1010 ms & 1083 ms & 19,200 B\\
+\bottomrule
+\end{tabular}
+\end{center}
+\noindent\textit{Table 1: Mean KPIs over four replications at $B_q=19.2$ kB. For $N=5$, utilization is 100.0\% in every replication; all populations through $N=4$ had zero observed losses.}
+
+\paragraph{E3 -- Model validation.} P3 predicts $N=4$ at the largest buffer for all three $\varepsilon$ values. To compare the outage target directly with $\Pr\{Q>B_q\}$, I also maintain an unbounded shadow FIFO receiving the same shaped packet arrivals. I estimate its queue-occupancy CCDF at fixed 20 ms intervals, matching the analytical slot duration, pooled over four replications. At $B_q=19.2$ kB, the measured exceedance fraction is 0 for $N=4$ and 97.84\% for $N=5$; the finite-buffer packet-loss fractions are respectively 0 and 6.61\%. The N=5 shadow queue is overloaded, so its large exceedance probability reflects sustained growth. The zero measured tail at N=4 is consistent with all three targets but cannot prove rare-event compliance; the bound is conservative and the run has finite duration. Remaining mismatch can arise from finite-trace MGF estimation and the violated i.i.d.-slot assumption; burst correlation makes the empirical slot distribution an imperfect description of long arrival windows.
+
+\paragraph{E4 -- Stress test.} At the P3 population $N=4$, I compare independent offsets with all offsets set to zero while retaining independent source seeds. Neither mode produced losses in four replications, and the maximum finite-buffer occupancy was 445 B in every run. Thus, for this below-saturation operating point, synchronization did not cause a measurable loss penalty. P1 and P2 remain phase-independent only under their stated hard-envelope premises; P1's measured finite-trace peak is not such a hard premise. P3's i.i.d.-slot assumption is violated by synchronization, although no penalty appeared in this particular finite sample. A common burst trigger or a near-capacity operating point would provide a stronger stress test.
+
+\begin{center}
+\includegraphics[width=.72\linewidth]{../nmax_vs_buffer.pdf}\\[-2pt]
+\small Figure 1: Analytical maximum admitted population versus buffer size.
+
+\includegraphics[width=.56\linewidth]{../occupancy_ccdf.pdf}\\[-2pt]
+\small Figure 2: Unbounded shadow-queue CCDF at $N=4$ and $N=5$, sampled every 20 ms, with target levels. Zero-valued tails are plotted at $10^{-5}$ for logarithmic display; the CSV preserves the measured zero.
+\end{center}
+
+\section{Discussion and limitations}
+The results illustrate the resource-versus-risk tradeoff: P1 reserves capacity for an empirical peak and ignores buffer size; P2 admits only three calls at the selected link rate and becomes buffer-limited for small $B_q$; P3 permits one additional call by accepting a specified statistical overflow target. Four calls use about 86\% of the link on average in the measurement interval, so the deterministic rules are conservative at this tested point. Their guarantees still rely on traffic envelopes rather than finite-run averages.
+
+The source fit and empirical packet sizes inherit HW1's trace limitations. The peak estimate depends on the window and calibration duration. P3 uses an empirical MGF rather than a known population distribution, and its independent-slot assumption is questionable for On--Off traffic. Four replications provide useful variability checks but limited confidence for rare losses; longer measurement windows and more independent replications are required for validating the 0.1\% target. The 20 ms CCDF is a time-sampled estimate of the shadow queue at the analytical slot scale; it is still limited by the finite horizon and the chosen initial state. These qualifications are important when turning the analytical CAC rule into an operational admission guarantee.
+\end{document}

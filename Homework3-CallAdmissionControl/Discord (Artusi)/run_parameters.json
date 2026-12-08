@@ -1,0 +1,40 @@
+{
+  "duration_s": 180.0,
+  "warmup_s": 10.0,
+  "replications": 4,
+  "seed": 31007,
+  "slot_s": 0.02,
+  "link_capacity_Bps": 18000,
+  "queue_bytes": [
+    0,
+    1200,
+    2400,
+    3600,
+    4800,
+    6000,
+    7200,
+    8400,
+    9600,
+    10800,
+    12000,
+    13200,
+    14400,
+    15600,
+    16800,
+    18000,
+    19200
+  ],
+  "epsilons": [
+    0.001,
+    0.01,
+    0.1
+  ],
+  "token_rate_Bps": 5000,
+  "bucket_bytes": 1200,
+  "per_call_lbf_Bps": 6000,
+  "per_call_lbf_buffer_B": 2400,
+  "max_calls": 10,
+  "peak_window_s": 0.1,
+  "stress_synchronized": true,
+  "peak_rate_Bps": 5610.0
+}
